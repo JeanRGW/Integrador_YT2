@@ -5,13 +5,25 @@ export const validate =
 	({ querySchema, bodySchema, paramsSchema, headerSchema }: ValidationSchema) =>
 	async (req: Request, res: Response, next: NextFunction) => {
 		try {
-			querySchema ? querySchema.parse(req.query) : null;
+			req.validated = req.validated ?? {};
 
-			bodySchema ? bodySchema.parse(req.body) : null;
+			if (querySchema) {
+				req.validated.query = querySchema.parse(req.query);
+			}
 
-			paramsSchema ? paramsSchema.parse(req.params) : null;
+			if (bodySchema) {
+				const parsedBody = bodySchema.parse(req.body);
+				req.body = parsedBody;
+				req.validated.body = parsedBody;
+			}
 
-			headerSchema ? headerSchema.parse(req.headers) : null;
+			if (paramsSchema) {
+				req.validated.params = paramsSchema.parse(req.params);
+			}
+
+			if (headerSchema) {
+				req.validated.headers = headerSchema.parse(req.headers);
+			}
 
 			return next();
 		} catch (err) {

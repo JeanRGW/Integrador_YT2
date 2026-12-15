@@ -1,15 +1,14 @@
 openapi: 3.0.3
 info:
-  title: Integrador_YT2 API
+  title: Sable API
   description: |
-    Video sharing platform REST API with user authentication, video uploads, 
-    comments, and likes functionality. Features presigned S3 uploads and 
-    asynchronous video transcoding.
+    Sable — Self-hosted video platform REST API with user authentication, direct-to-S3
+    presigned video uploads, asynchronous FFmpeg transcoding, comments, and likes.
   version: 1.0.0
   contact:
-    name: API Support
+    name: Sable Maintainers
   license:
-    name: MIT
+    name: Apache-2.0
 
 servers:
   - url: http://localhost:3000/api

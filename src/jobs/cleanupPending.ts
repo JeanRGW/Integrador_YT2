@@ -2,7 +2,7 @@ import "dotenv/config";
 import db from "@db/index";
 import { pendingUploads } from "@db/schema";
 import { lt, eq } from "drizzle-orm";
-import { uploadsBucket, objectExists, deleteObject } from "src/lib/s3";
+import { uploadsBucket, imagesBucket, objectExists, deleteObject } from "src/lib/s3";
 
 export async function runCleanupPending() {
 	const now = new Date();
@@ -27,6 +27,13 @@ export async function runCleanupPending() {
 				if (exists) {
 					await deleteObject(uploadsBucket, item.key);
 					console.log(`Deleted S3 object: ${item.key}`);
+				}
+			}
+			if (item.thumbnail) {
+				const thumbExists = await objectExists(imagesBucket, item.thumbnail);
+				if (thumbExists) {
+					await deleteObject(imagesBucket, item.thumbnail);
+					console.log(`Deleted pending thumbnail: ${item.thumbnail}`);
 				}
 			}
 			await db.delete(pendingUploads).where(eq(pendingUploads.id, item.id));

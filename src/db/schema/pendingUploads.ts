@@ -25,6 +25,7 @@ export const pendingUploads = pgTable("pending_uploads", {
 	title: text("title"),
 	description: text("description"),
 	visibility: visibilityEnum("visibility").default("public"),
+	thumbnail: text("thumbnail"),
 	createdAt: timestamp("created_at").notNull().defaultNow(),
 	status: pendingStatusEnum("status").notNull().default("initiated"),
 });

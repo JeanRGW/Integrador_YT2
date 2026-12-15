@@ -5,6 +5,7 @@ import { updateVideo, initiateVideo, completeVideo, searchVideos } from "src/sch
 import { auth } from "src/middlewares/auth";
 import { uploadRateLimit } from "src/middlewares/rateLimit";
 import { transcoderAuth } from "src/middlewares/transcoderAuth";
+import uploadPhoto from "src/middlewares/uploadPhoto";
 import z from "zod";
 
 const router = Router();
@@ -26,6 +27,29 @@ router.post(
 	videoController.completeUpload,
 );
 
+router.get("/pending", auth(), videoController.getUserPendingJobs);
+
+router.post(
+	"/pending/:id/thumbnail",
+	auth(),
+	uploadPhoto.single("thumbnail"),
+	videoController.uploadPendingThumbnail,
+);
+
+router.get(
+	"/user/:userId",
+	auth(true),
+	validate({ paramsSchema: z.object({ userId: z.uuid() }) }),
+	videoController.getUserVideos,
+);
+
+// Transcoder worker routes
+router.get("/jobs/next", transcoderAuth, videoController.getNextJob);
+
+router.post("/jobs/complete", transcoderAuth, videoController.completeJob);
+
+router.post("/jobs/fail", transcoderAuth, videoController.failJob);
+
 router.get(
 	"/:id",
 	auth(true),
@@ -44,6 +68,14 @@ router.put(
 	videoController.updateVideo,
 );
 
+router.post(
+	"/:id/thumbnail",
+	auth(),
+	validate({ paramsSchema: z.object({ id: z.uuid() }) }),
+	uploadPhoto.single("thumbnail"),
+	videoController.uploadVideoThumbnail,
+);
+
 router.delete(
 	"/:id",
 	auth(),
@@ -57,21 +89,5 @@ router.get(
 	validate({ paramsSchema: z.object({ id: z.uuid() }) }),
 	videoController.streamVideo,
 );
-
-router.get(
-	"/user/:userId",
-	auth(true),
-	validate({ paramsSchema: z.object({ userId: z.uuid() }) }),
-	videoController.getUserVideos,
-);
-
-router.get("/pending", auth(), videoController.getUserPendingJobs);
-
-// Rotas para o transcoder
-router.get("/jobs/next", transcoderAuth, videoController.getNextJob);
-
-router.post("/jobs/complete", transcoderAuth, videoController.completeJob);
-
-router.post("/jobs/fail", transcoderAuth, videoController.failJob);
 
 export default router;

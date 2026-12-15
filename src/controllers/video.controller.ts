@@ -1,7 +1,15 @@
 import { Request, Response, NextFunction } from "express";
 import * as videoService from "../services/video.services";
 import AppError from "src/lib/AppError";
-import { getPresignedPostForUploads, objectExists, uploadsBucket, deleteObject } from "src/lib/s3";
+import {
+	getPresignedPostForUploads,
+	objectExists,
+	uploadsBucket,
+	imagesBucket,
+	deleteObject,
+	s3,
+} from "src/lib/s3";
+import { PutObjectCommand } from "@aws-sdk/client-s3";
 import db from "@db/index";
 import { randomUUID } from "node:crypto";
 import { pendingUploads, videos } from "@db/schema";
@@ -11,8 +19,7 @@ import { MAX_VIDEO_UPLOAD_SIZE, MIN_VIDEO_UPLOAD_INTERVAL } from "src/lib/consta
 
 export const searchVideos = async (req: Request, res: Response, next: NextFunction) => {
 	try {
-		const requesterId = req.user?.id;
-		const filters = req.query as unknown as SearchVideos;
+		const filters = (req.validated?.query ?? req.query) as unknown as SearchVideos;
 		const result = await videoService.searchVideos(filters);
 		return res.json(result);
 	} catch (err) {
@@ -50,17 +57,20 @@ export const initiateUpload = async (req: Request, res: Response, next: NextFunc
 			MIN_VIDEO_UPLOAD_INTERVAL / 1000 + 300,
 		);
 
-		await db.insert(pendingUploads).values({
-			userId,
-			key,
-			contentType,
-			filename,
-			title: title || filename || "Untitled Video",
-			description: description || "",
-			visibility: visibility || "public",
-		});
+		const [created] = await db
+			.insert(pendingUploads)
+			.values({
+				userId,
+				key,
+				contentType,
+				filename,
+				title: title || filename || "Untitled Video",
+				description: description || "",
+				visibility: visibility || "public",
+			})
+			.returning();
 
-		return res.status(200).json({ key, upload: presigned });
+		return res.status(200).json({ id: created.id, key, upload: presigned });
 	} catch (err) {
 		next(err);
 	}
@@ -105,6 +115,71 @@ export const updateVideo = async (req: Request, res: Response, next: NextFunctio
 		const video = await videoService.updateVideo(req.params.id, req.user!, req.body);
 
 		return res.json(video);
+	} catch (err) {
+		next(err);
+	}
+};
+
+export const uploadPendingThumbnail = async (req: Request, res: Response, next: NextFunction) => {
+	try {
+		const userId = req.user!.id;
+		const pendingId = Number(req.params.id);
+		if (!Number.isInteger(pendingId) || pendingId <= 0) {
+			throw new AppError("Invalid pending upload ID", 400);
+		}
+
+		const file = (req as any).file as Express.Multer.File | undefined;
+		if (!file) throw new AppError("No thumbnail file uploaded", 400);
+
+		const pending = await db.query.pendingUploads.findFirst({
+			where: (t, { eq, and }) => and(eq(t.id, pendingId), eq(t.userId, userId)),
+		});
+		if (!pending) throw new AppError("Pending upload not found", 404);
+
+		const ext =
+			file.originalname && file.originalname.includes(".")
+				? `.${file.originalname.split(".").pop()}`
+				: "";
+		const key = `thumbnails/pending/${userId}/${randomUUID()}${ext}`;
+
+		await s3.send(
+			new PutObjectCommand({
+				Bucket: imagesBucket,
+				Key: key,
+				Body: file.buffer,
+				ContentType: file.mimetype,
+			}),
+		);
+
+		if (pending.thumbnail && pending.thumbnail !== key) {
+			try {
+				await deleteObject(imagesBucket, pending.thumbnail);
+			} catch {}
+		}
+
+		await db
+			.update(pendingUploads)
+			.set({ thumbnail: key })
+			.where(eq(pendingUploads.id, pendingId));
+
+		return res.status(200).json({ thumbnail: key });
+	} catch (err) {
+		next(err);
+	}
+};
+
+export const uploadVideoThumbnail = async (req: Request, res: Response, next: NextFunction) => {
+	try {
+		const file = (req as any).file as Express.Multer.File | undefined;
+		if (!file) throw new AppError("No thumbnail file uploaded", 400);
+
+		const updated = await videoService.uploadVideoThumbnail(req.params.id, req.user!, {
+			buffer: file.buffer,
+			originalname: file.originalname,
+			mimetype: file.mimetype,
+		});
+
+		return res.status(200).json(updated);
 	} catch (err) {
 		next(err);
 	}
@@ -205,6 +280,7 @@ export const completeJob = async (req: Request, res: Response, next: NextFunctio
 					visibility: pending.visibility || "public",
 					videoLength,
 					video: finalKey,
+					thumbnail: pending.thumbnail || meta?.thumbnailKey || null,
 				})
 				.returning();
 

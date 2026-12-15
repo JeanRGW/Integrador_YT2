@@ -22,6 +22,7 @@ export const videos = pgTable("videos", {
 	date: date("date").notNull().defaultNow(),
 	videoLength: integer("video_length").notNull(),
 	video: text("video").notNull(),
+	thumbnail: text("thumbnail"),
 });
 
 export const videoRelations = relations(videos, ({ one, many }) => ({

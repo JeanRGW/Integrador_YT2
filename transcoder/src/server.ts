@@ -1,7 +1,7 @@
 import "dotenv/config";
 import { S3Client, GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { spawn } from "child_process";
-import { createWriteStream, promises as fs } from "fs";
+import { createReadStream, createWriteStream, promises as fs } from "fs";
 import path from "path";
 
 const {
@@ -11,6 +11,7 @@ const {
 	S3_SECRET_KEY,
 	S3_UPLOADS_BUCKET,
 	S3_VIDEOS_BUCKET,
+	S3_IMAGES_BUCKET = "images",
 	API_BASE_URL = "http://localhost:3000/api",
 	TRANSCODER_SECRET,
 } = process.env;
@@ -110,66 +111,167 @@ async function probeMeta(filePath: string) {
 	}
 }
 
+async function extractThumbnail(videoPath: string, durationSec: number | null) {
+	const thumbPath = videoPath.replace(/\.[^.]+$/, "") + ".thumb.jpg";
+	const seekSec =
+		durationSec && durationSec > 4
+			? 2
+			: durationSec && durationSec > 0
+				? Number((durationSec * 0.25).toFixed(2))
+				: 0;
+
+	const runFfmpeg = (seek: number) =>
+		new Promise<void>((resolve, reject) => {
+			const args = [
+				"-y",
+				"-ss",
+				String(seek),
+				"-i",
+				videoPath,
+				"-frames:v",
+				"1",
+				"-vf",
+				"scale='min(1280,iw)':-2",
+				"-q:v",
+				"3",
+				thumbPath,
+			];
+			const proc = spawn("ffmpeg", args, { stdio: "ignore" });
+			proc.on("exit", (code) =>
+				code === 0 ? resolve() : reject(new Error(`ffmpeg thumbnail exited ${code}`)),
+			);
+			proc.on("error", reject);
+		});
+
+	try {
+		await runFfmpeg(seekSec);
+	} catch {
+		if (seekSec > 0) {
+			await runFfmpeg(0);
+		} else {
+			throw new Error("Failed to extract thumbnail frame");
+		}
+	}
+
+	return thumbPath;
+}
+
+async function uploadThumbnail(userId: string, thumbPath: string) {
+	const base = path.basename(thumbPath);
+	const key = `thumbnails/${userId}/${Date.now()}-${base}`;
+	const stat = await fs.stat(thumbPath);
+	const stream = createReadStream(thumbPath);
+	await s3.send(
+		new PutObjectCommand({
+			Bucket: S3_IMAGES_BUCKET,
+			Key: key,
+			Body: stream,
+			ContentLength: stat.size,
+			ContentType: "image/jpeg",
+		}),
+	);
+	return key;
+}
+
 async function uploadFinal(userId: string, outputPath: string) {
 	const base = path.basename(outputPath);
 	const key = `videos/${userId}/${Date.now()}-${base}`;
-	const file = await fs.readFile(outputPath);
+	const stat = await fs.stat(outputPath);
+	const stream = createReadStream(outputPath);
 	await s3.send(
 		new PutObjectCommand({
 			Bucket: S3_VIDEOS_BUCKET!,
 			Key: key,
-			Body: file,
+			Body: stream,
+			ContentLength: stat.size,
 			ContentType: "video/mp4",
 		}),
 	);
 	return key;
 }
 
+async function postWithRetry(url: string, body: unknown, retries = 5) {
+	let lastErr: unknown;
+	for (let attempt = 1; attempt <= retries; attempt++) {
+		try {
+			const res = await fetch(url, {
+				method: "POST",
+				headers: { "Content-Type": "application/json", "X-Transcoder-Secret": TRANSCODER_SECRET! },
+				body: JSON.stringify(body),
+			});
+			if (res.ok) return res.json();
+			if (res.status < 500) {
+				throw new Error(`Request to ${url} failed with ${res.status}`);
+			}
+			lastErr = new Error(`Server error ${res.status} from ${url}`);
+		} catch (err) {
+			lastErr = err;
+		}
+		if (attempt < retries) {
+			const delayMs = 2000 * attempt;
+			console.warn(`Retrying ${url} (attempt ${attempt + 1}/${retries}) in ${delayMs}ms...`);
+			await new Promise((r) => setTimeout(r, delayMs));
+		}
+	}
+	throw lastErr;
+}
+
 async function completeJob(key: string, finalKey: string, meta: any) {
-	const body = { key, finalKey, meta };
-	const res = await fetch(`${API_BASE_URL}/videos/jobs/complete`, {
-		method: "POST",
-		headers: { "Content-Type": "application/json", "X-Transcoder-Secret": TRANSCODER_SECRET! },
-		body: JSON.stringify(body),
-	});
-	if (!res.ok) throw new Error(`Complete job failed: ${res.status}`);
-	return res.json();
+	return postWithRetry(`${API_BASE_URL}/videos/jobs/complete`, { key, finalKey, meta });
 }
 
 async function failJob(key: string, reason: string) {
-	const body = { key, reason };
-	const res = await fetch(`${API_BASE_URL}/videos/jobs/fail`, {
-		method: "POST",
-		headers: { "Content-Type": "application/json", "X-Transcoder-Secret": TRANSCODER_SECRET! },
-		body: JSON.stringify(body),
-	});
-	if (!res.ok) throw new Error(`Fail job failed: ${res.status}`);
-	return res.json();
+	return postWithRetry(`${API_BASE_URL}/videos/jobs/fail`, { key, reason });
 }
 
 async function processJob(job: any) {
 	console.log("Processing job", job.key);
+	let input: string | null = null;
+	let output: string | null = null;
+	let thumbPath: string | null = null;
 	try {
-		const input = await downloadRaw(job.key);
-		const output = await transcode(input);
+		input = await downloadRaw(job.key);
+		output = await transcode(input);
 		const finalKey = await uploadFinal(job.userId, output);
 		const meta = await probeMeta(output);
-		await completeJob(job.key, finalKey, meta);
-		try {
-			await fs.unlink(input);
-		} catch (err) {
-			console.error(`Failed to delete input file ${input}:`, err);
+
+		let thumbnailKey: string | null = null;
+		if (!job.thumbnail && S3_IMAGES_BUCKET) {
+			try {
+				thumbPath = await extractThumbnail(output, meta.durationSec);
+				thumbnailKey = await uploadThumbnail(job.userId, thumbPath);
+				console.log("Generated fallback thumbnail", thumbnailKey);
+			} catch (thumbErr) {
+				console.error("Failed to generate fallback thumbnail (continuing):", thumbErr);
+			}
 		}
-		try {
-			await fs.unlink(output);
-		} catch (err) {
-			console.error(`Failed to delete output file ${output}:`, err);
-		}
+
+		await completeJob(job.key, finalKey, { ...meta, thumbnailKey });
 		console.log("Finished job", job.key);
 	} catch (err) {
 		console.error("Job processing error", err);
-		await failJob(job.key, err instanceof Error ? err.message : String(err));
+		try {
+			await failJob(job.key, err instanceof Error ? err.message : String(err));
+		} catch (failErr) {
+			console.error("Failed to report job failure:", failErr);
+		}
 		throw err;
+	} finally {
+		if (input) {
+			await fs.unlink(input).catch((err) => {
+				console.error(`Failed to delete input file ${input}:`, err);
+			});
+		}
+		if (output) {
+			await fs.unlink(output).catch((err) => {
+				console.error(`Failed to delete output file ${output}:`, err);
+			});
+		}
+		if (thumbPath) {
+			await fs.unlink(thumbPath).catch((err) => {
+				console.error(`Failed to delete thumbnail file ${thumbPath}:`, err);
+			});
+		}
 	}
 }
 

@@ -43,6 +43,13 @@
       "when": 1764811888038,
       "tag": "0005_added_role_to_user_table",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797344815109,
+      "tag": "0006_add_video_thumbnail",
+      "breakpoints": true
     }
   ]
 }

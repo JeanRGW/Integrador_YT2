@@ -3,7 +3,9 @@ import { videos } from "@db/schema/videos";
 import { eq, and, or, ilike, gte, lte, asc, desc, sql } from "drizzle-orm";
 import AppError from "src/lib/AppError";
 import { UpdateVideo, SearchVideos } from "src/schemas/videoSchemas";
-import { getVideoSignedUrl, deleteObject, videosBucket } from "src/lib/s3";
+import { getVideoSignedUrl, deleteObject, videosBucket, imagesBucket, s3 } from "src/lib/s3";
+import { PutObjectCommand } from "@aws-sdk/client-s3";
+import { randomUUID } from "node:crypto";
 import { users } from "@db/schema";
 import { UserJWT } from "src/types/express";
 
@@ -46,6 +48,51 @@ export const updateVideo = async (id: string, user: UserJWT, data: UpdateVideo) 
 	return updated;
 };
 
+export const uploadVideoThumbnail = async (
+	id: string,
+	user: UserJWT,
+	file: { buffer: Buffer; originalname: string; mimetype: string },
+) => {
+	const video = await db.query.videos.findFirst({
+		where: (t, { eq }) => eq(t.id, id),
+	});
+
+	if (!video) throw new AppError("Video not found", 404);
+	if (video.userId !== user.id && user.role !== "admin")
+		throw new AppError("You do not own this video", 403);
+
+	const ext =
+		file.originalname && file.originalname.includes(".")
+			? `.${file.originalname.split(".").pop()}`
+			: "";
+	const key = `thumbnails/${id}/${randomUUID()}${ext}`;
+
+	await s3.send(
+		new PutObjectCommand({
+			Bucket: imagesBucket,
+			Key: key,
+			Body: file.buffer,
+			ContentType: file.mimetype,
+		}),
+	);
+
+	if (video.thumbnail && video.thumbnail !== key) {
+		try {
+			await deleteObject(imagesBucket, video.thumbnail);
+		} catch (err) {
+			console.error("Failed to delete old thumbnail from S3:", err);
+		}
+	}
+
+	const [updated] = await db
+		.update(videos)
+		.set({ thumbnail: key })
+		.where(eq(videos.id, id))
+		.returning();
+
+	return updated;
+};
+
 export const deleteVideo = async (id: string, user: UserJWT) => {
 	const video = await db.query.videos.findFirst({
 		where: (t, { eq }) => eq(t.id, id),
@@ -60,6 +107,13 @@ export const deleteVideo = async (id: string, user: UserJWT) => {
 		await deleteObject(videosBucket, video.video);
 	} catch (err) {
 		console.error("Failed to delete video from S3:", err);
+	}
+	if (video.thumbnail) {
+		try {
+			await deleteObject(imagesBucket, video.thumbnail);
+		} catch (err) {
+			console.error("Failed to delete video thumbnail from S3:", err);
+		}
 	}
 
 	return { message: "Video deleted successfully" };
@@ -169,6 +223,7 @@ export const searchVideos = async (filters: SearchVideos) => {
 			date: videos.date,
 			videoLength: videos.videoLength,
 			video: videos.video,
+			thumbnail: videos.thumbnail,
 			uploaderName: users.name,
 			uploaderPhotoUrl: users.photoUrl,
 		})

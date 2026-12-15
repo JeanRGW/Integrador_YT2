@@ -17,11 +17,11 @@ export const createComment = async (req: Request, res: Response, next: NextFunct
 export const getVideoComments = async (req: Request, res: Response, next: NextFunction) => {
 	try {
 		const { videoId } = req.params;
-		const { page, pageSize, sortOrder } = req.query as any;
+		const { page, pageSize, sortOrder } = (req.validated?.query ?? req.query) as any;
 
 		const comments = await commentService.getVideoComments(videoId, {
-			page: page ? parseInt(page) : undefined,
-			pageSize: pageSize ? parseInt(pageSize) : undefined,
+			page: page !== undefined ? Number(page) : undefined,
+			pageSize: pageSize !== undefined ? Number(pageSize) : undefined,
 			sortOrder: sortOrder as "asc" | "desc" | undefined,
 		});
 

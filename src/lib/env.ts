@@ -13,6 +13,7 @@ const requiredEnvVars: RequiredEnv[] = [
 	{ key: "S3_VIDEOS_BUCKET" },
 	{ key: "S3_IMAGES_BUCKET" },
 	{ key: "TRANSCODER_SECRET" },
+	{ key: "S3_PUBLIC_ENDPOINT", optional: true },
 	{ key: "CORS_ORIGIN", optional: true },
 ];
 

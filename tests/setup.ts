@@ -1,0 +1,9 @@
+process.env.DATABASE_URL = process.env.DATABASE_URL || "postgresql://user:pass@localhost:5432/testdb";
+process.env.JWT_SECRET = process.env.JWT_SECRET || "test-jwt-secret";
+process.env.S3_ENDPOINT = process.env.S3_ENDPOINT || "http://localhost:9000";
+process.env.S3_ACCESS_KEY = process.env.S3_ACCESS_KEY || "minioadmin";
+process.env.S3_SECRET_KEY = process.env.S3_SECRET_KEY || "minioadmin";
+process.env.S3_UPLOADS_BUCKET = process.env.S3_UPLOADS_BUCKET || "uploads";
+process.env.S3_VIDEOS_BUCKET = process.env.S3_VIDEOS_BUCKET || "videos";
+process.env.S3_IMAGES_BUCKET = process.env.S3_IMAGES_BUCKET || "images";
+process.env.TRANSCODER_SECRET = process.env.TRANSCODER_SECRET || "test-transcoder-secret";

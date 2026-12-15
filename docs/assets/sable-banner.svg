@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 220" fill="none">
+  <rect width="900" height="220" rx="20" fill="#050505"/>
+  <rect x="1" y="1" width="898" height="218" rx="19" stroke="#262626" stroke-width="2"/>
+  <!-- Subtle architectural grid lines -->
+  <line x1="0" y1="55" x2="900" y2="55" stroke="#18181B" stroke-width="1"/>
+  <line x1="0" y1="165" x2="900" y2="165" stroke="#18181B" stroke-width="1"/>
+  <line x1="160" y1="0" x2="160" y2="220" stroke="#18181B" stroke-width="1"/>
+  <!-- Aperture Negative S Logo -->
+  <g transform="translate(64, 62) scale(1.5)">
+    <rect width="64" height="64" rx="14" fill="#0A0A0A"/>
+    <rect x="1" y="1" width="62" height="62" rx="13" stroke="#27272A" stroke-width="2"/>
+    <path d="M16 17H48V24.5H27L35.5 31H16V17Z" fill="#FFFFFF"/>
+    <path d="M48 47H16V39.5H37L28.5 33H48V47Z" fill="#FFFFFF"/>
+    <circle cx="44" cy="20.75" r="2.2" fill="#71717A"/>
+  </g>
+  <!-- Wordmark & Tagline -->
+  <text x="196" y="114" fill="#FFFFFF" font-family="Inter, ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="44" font-weight="600" letter-spacing="10">SABLE</text>
+  <text x="198" y="148" fill="#A1A1AA" font-family="Inter, ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="16" font-weight="400">Self-hosted video platform · Direct-to-S3 uploads · Async FFmpeg transcoding</text>
+</svg>
